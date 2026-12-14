@@ -9,6 +9,7 @@ import pytest
 
 from treg.application import call_events as ev
 from treg.application.call import company_segments as app
+from treg.domain.catalog import store as catalog_store
 from treg.domain.catalog.routing import company_segments as T
 
 
@@ -47,6 +48,36 @@ def test_a_damaged_table_is_refused(mutate):
     body = T.encode({1: ("US", "software_it", "1-10")})
     with pytest.raises(ValueError):
         T.decode(mutate(body))
+
+
+def test_segment_adds_company_fields_only_when_on_and_loaded(on):
+    contract = catalog_store.load().contracts["people.email.find"]
+    given = {"full_name": "Ann Lee", "domain": "acme.de"}
+    assert "company_country" not in ev.segment(contract, given)[1]           # on, nothing loaded
+    app.reset(T.decode(T.encode({_key("acme.de"): ("DE", "manufacturing_industrial", "51-200")})))
+    meta = ev.segment(contract, given)[1]
+    assert (meta["company_country"], meta["company_industry"], meta["company_size"]) == (
+        "DE", "manufacturing_industrial", "51-200")
+    assert "acme" not in json.dumps(meta)
+    assert ev.segment(contract, {"full_name": "Ann Lee", "domain": "other.com"})[1]["company_country"] == "unknown"
+    # a webmail domain names no company
+    assert "company_country" not in ev.segment(contract, {"full_name": "Ann Lee", "domain": "gmail.com"})[1]
+
+
+def test_segment_records_nothing_when_off():
+    app.reset(T.decode(T.encode({_key("acme.de"): ("DE", None, None)})))
+    try:
+        contract = catalog_store.load().contracts["people.email.find"]
+        assert "company_country" not in ev.segment(contract, {"full_name": "Ann Lee", "domain": "acme.de"})[1]
+    finally:
+        app.reset()
+
+
+def test_rules_may_match_company_words():
+    checks = ev.segment_checks(catalog_store.load().contracts["people.search"])
+    assert checks["company_country"]("AU") and checks["company_country"]("unknown")
+    assert checks["company_industry"]("software_it") and not checks["company_industry"]("Software and IT")
+    assert checks["company_size"]("5001+") and not checks["company_size"]("big")
 
 
 async def test_the_reader_loads_the_published_table_and_keeps_it_on_failure(on, monkeypatch):
@@ -106,3 +137,22 @@ def test_enabling_requires_the_hmac_secret(monkeypatch):
     from treg.config import Settings
     with pytest.raises(ValueError, match="hmac"):
         Settings(company_segments_enabled=True, kv_url="redis://kv.invalid:6379", call_events_hmac_secret="")
+
+
+def test_a_routed_parent_records_the_company_fields_its_router_saw(on, monkeypatch):
+    built = []
+    monkeypatch.setattr(ev.sink, "enabled", lambda: True)
+    monkeypatch.setattr(ev.sink, "emit", lambda event, build, **_: built.append(build()))
+    identity = {"full_name": "Ann Lee", "domain": "acme.de"}
+    app.reset(T.decode(T.encode({_key("acme.de"): ("US", None, None)})))  # the table swapped in mid-call
+
+    def parent(route_rule):
+        built.clear()
+        ev.emit("call", org_id=1, endpoint_id="treg.people.email.find", call_ref="c", capability="people.email.find",
+                identity=identity, route_rule=route_rule)
+        return built[0]["input_meta"]
+
+    planned = {"route_rules_version": "3", "route_rule": "de-only", "company_country": "DE"}
+    assert parent(planned)["company_country"] == "DE"
+    assert "company_country" not in parent({"route_rules_version": "3"})  # planned on a cold worker
+    assert parent(None)["company_country"] == "US"                         # no router decision: the event's own lookup

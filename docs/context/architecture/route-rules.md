@@ -68,6 +68,11 @@ re-reads the pointer every `company_segments_refresh_s` on a connection of its o
 a new table; a failed read keeps the last table, and a read that finds no pointer drops it (a
 withdrawal; the next publication may restart at version 1). Nothing on the call path waits on Redis.
 
+Once a table is loaded, a company domain's segment also records those three fields, so a rule can
+send one country's or industry's calls to its own order; a worker without a table records none, so
+its calls keep the default order. A routed parent's event records the company fields its router
+decided on, not a later lookup.
+
 When several rules match, the one matching the most keys wins, then the earliest listed.
 
 ## Publication contract

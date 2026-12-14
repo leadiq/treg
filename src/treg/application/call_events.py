@@ -46,7 +46,9 @@ from ..domain.catalog import store as catalog_store
 from ..domain.catalog.params import list_only, types_of
 from ..domain.catalog.routing import paths as P
 from ..domain.catalog.routing.contracts import Adapter, Contract, canonical_identity
+from ..domain.catalog.routing import company_segments as company_vocab
 from ..domain.catalog.routing.segments import SEGMENTERS
+from .call import company_segments
 
 SCHEMA_VERSION = 1
 ANALYTICS_MODES = ("key", "value", "skip")
@@ -416,6 +418,9 @@ def _normalize_field(contract: Contract, field: str, value: Any) -> str | None:
     return "\x1e".join(parts) or None
 
 
+COMPANY_KEYS = frozenset(company_vocab.VOCAB)
+
+
 def segment(contract: Contract, given: dict) -> tuple[str | None, dict[str, str], dict]:
     """(`input_type`, `input_meta`, the normalized identity): the segment a call is in, with no
     hashing, so published route rules match calls exactly as their events record them."""
@@ -432,6 +437,10 @@ def segment(contract: Contract, given: dict) -> tuple[str | None, dict[str, str]
     if domain and "." in domain:
         meta["domain_class"] = domain_class(domain)
         meta["tld"] = domain.rsplit(".", 1)[1]
+        if meta["domain_class"] == "company" and company_segments.loaded():
+            # The company's country, industry and headcount band, from the in-memory table;
+            # `unknown` for a company it lacks. Category words only, never the domain.
+            meta.update(company_segments.lookup(keyed(domain)) or {})
     if (code := P.calling_code(identity.get("phone"))) is not None:
         meta["calling_code"] = code
     for k, spec in (contract.filters or {}).items():
@@ -495,6 +504,7 @@ def segment_checks(contract: Contract) -> dict:
     if any(k in contract.identity_specs for k in (*_DOMAIN_KEYS, "email")):
         checks["tld"] = _tld
         checks["domain_class"] = _DOMAIN_CLASSES.__contains__
+        checks.update(company_vocab.VOCAB)
     if "phone" in contract.identity_specs:
         checks["calling_code"] = _calling_code
     for k, spec in (contract.filters or {}).items():
@@ -639,6 +649,10 @@ def emit(kind: str, *, org_id: int | None, endpoint_id: str | None, call_ref: st
         def build() -> dict:
             out = _derived(endpoint_id, capability, query, request_body, identity,
                            answer_status, answer_body, output, answers_allowed)
+            if route_rule and "route_rules_version" in route_rule and out.get("input_meta"):
+                # The router decided on its own lookup (route_rule carries its company fields, or
+                # none on a cold worker): never mix in a newer table's answer.
+                out["input_meta"] = {k: v for k, v in out["input_meta"].items() if k not in COMPANY_KEYS}
             if route_rule or input_meta:
                 out["input_meta"] = {**(out.get("input_meta") or {}), **(route_rule or {}),
                                      **(input_meta or {})}

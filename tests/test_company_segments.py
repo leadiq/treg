@@ -43,6 +43,9 @@ def test_a_table_round_trips_and_reads_unknown_for_what_it_lacks():
     lambda b: b"XXXX" + b[4:],                                   # not a table
     lambda b: b[:-1],                                            # truncated
     lambda b: b.replace(b"software_it", b"software_xx"),         # a word outside the vocabulary
+    lambda b: b[:-2] + (2).to_bytes(2, "little"),                # country index past its list of one
+    lambda b: b[:-2] + (2 << 8).to_bytes(2, "little"),           # industry index past its list
+    lambda b: b[:-2] + (2 << 12).to_bytes(2, "little"),          # size index past its list
 ])
 def test_a_damaged_table_is_refused(mutate):
     body = T.encode({1: ("US", "software_it", "1-10")})

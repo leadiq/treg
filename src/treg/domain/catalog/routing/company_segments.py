@@ -108,4 +108,9 @@ def decode(body: bytes) -> Table:
     codes = np.require(np.frombuffer(body, dtype="<u2", count=n, offset=start + 8 * n), requirements=["A"])
     if n > 1 and not bool(np.all(keys[1:] > keys[:-1])):
         raise ValueError("keys not sorted")
+    # 0 is unknown, otherwise 1 + the word's place in its list: an index past the list would read
+    # as unknown and could match an `unknown` rule, so the whole table is refused.
+    if n and (int((codes & 0xFF).max()) > len(countries) or int(((codes >> 8) & 0xF).max()) > len(industries)
+              or int(((codes >> 12) & 0xF).max()) > len(sizes)):
+        raise ValueError("a code past its word list")
     return Table(keys, codes, (countries, industries, sizes))

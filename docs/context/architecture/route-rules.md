@@ -7,6 +7,7 @@ sources:
   - src/treg/application/call/route.py
   - src/treg/application/call_events.py
   - src/treg/domain/catalog/routing/segments.py
+  - src/treg/domain/catalog/routing/company_segments.py
   - src/treg/application/call/service.py
   - src/treg/application/call/types.py
   - src/treg/infra/upstream/relay.py
@@ -51,6 +52,12 @@ The segment is what the call event records for the call, computed by the same fu
 `limit_bucket` and the rest, [call-events.md](call-events.md) "Request segments"). A rule is evaluated on exactly the values analysis groups calls by, so a
 measured segment and a routed segment cannot disagree. `tld` is the last label of the company
 domain, so a French company on `.com` is not matched, as with `prefer_by_domain_suffix`.
+
+The company segments table maps a company domain's call-event key (HMAC under
+`TREG_CALL_EVENTS_HMAC_SECRET`) to its `company_country` (ISO2), `company_industry` (one of eleven
+sectors, `software_it`) and `company_size` (`1-10` to `5001+`), or `unknown` for a company it lacks.
+treg-internal builds it from stored `companies.enrich` answers. A lookup is a binary search in
+memory, and no domain is stored.
 
 When several rules match, the one matching the most keys wins, then the earliest listed.
 

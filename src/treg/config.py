@@ -300,6 +300,11 @@ class Settings(BaseSettings):
     # Published route rules (docs/context/architecture/route-rules.md); off keeps the YAML order.
     route_rules_enabled: bool = False
     route_rules_refresh_s: float = Field(default=30.0, ge=1, le=300)
+    # Company country, industry and size for route rules (application/call/company_segments.py):
+    # a table the admin publishes to the kv Redis; off records no company fields.
+    company_segments_enabled: bool = False
+    company_segments_refresh_s: float = Field(default=900.0, ge=60, le=86_400)
+    company_segments_max_bytes: int = Field(default=64_000_000, ge=1_000_000, le=256_000_000)
 
     @model_validator(mode="after")
     def _route_rules_configuration(self):
@@ -312,6 +317,12 @@ class Settings(BaseSettings):
                 valid = False
             if not valid:
                 raise ValueError("enabled route rules require a valid Redis kv_url")
+        if self.company_segments_enabled and not self.kv_url.startswith(("redis://", "rediss://", "unix://")):
+            raise ValueError("enabled company segments require a Redis kv_url")
+        if self.company_segments_enabled and not self.call_events_hmac_secret:
+            # The table is keyed by this secret's HMAC of the domain: without it every company
+            # would look unknown and match `unknown` rules.
+            raise ValueError("enabled company segments require call_events_hmac_secret")
         return self
 
     # Optional same-org admission in front of a balance session (settlement, reserve, release).

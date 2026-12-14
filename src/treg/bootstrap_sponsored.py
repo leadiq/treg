@@ -18,6 +18,7 @@ from starlette.responses import Response
 from . import analytics, audit, bootstrap, bootstrap_handlers, call_events, policy
 from .application.call import keyslots
 from .application.call import sponsored as sponsored_call
+from .application.call import company_segments
 from .application.call import route_rules as route_rules_app
 from .application.call import suppression as suppression_app
 from .bootstrap_http import _BodyDecodeMiddleware
@@ -54,10 +55,12 @@ async def _lifespan(app: FastAPI):
     if kv.configured() and not await kv.store().ping():
         log.warning("kv configured but unreachable at startup")
     await route_rules_app.warm()
+    await company_segments.warm()
     await suppression_app.warm()
     app.state.http = bootstrap.upstream_http_client()
     workers = [task for task in (
         asyncio.create_task(suppression_app.keep_fresh()) if suppression_app.enabled() else None,
+        asyncio.create_task(company_segments.keep_fresh()) if company_segments.enabled() else None,
         asyncio.create_task(bootstrap.pool_gauge()) if analytics.enabled() else None,
         asyncio.create_task(rate_observe.flush_worker()) if rate_observe.enabled() else None,
     ) if task is not None]

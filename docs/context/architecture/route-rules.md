@@ -8,6 +8,7 @@ sources:
   - src/treg/application/call_events.py
   - src/treg/domain/catalog/routing/segments.py
   - src/treg/domain/catalog/routing/company_segments.py
+  - src/treg/application/call/company_segments.py
   - src/treg/application/call/service.py
   - src/treg/application/call/types.py
   - src/treg/infra/upstream/relay.py
@@ -58,6 +59,14 @@ The company segments table maps a company domain's call-event key (HMAC under
 sectors, `software_it`) and `company_size` (`1-10` to `5001+`), or `unknown` for a company it lacks.
 treg-internal builds it from stored `companies.enrich` answers. A lookup is a binary search in
 memory, and no domain is stored.
+
+With `TREG_COMPANY_SEGMENTS_ENABLED` (off by default; it refuses to start without the HMAC
+secret, which must equal the builder's) each worker loads the table the treg-internal admin
+publishes to the kv Redis: base64 of the table under `treg:company-segments:v1:table:<sha256>`, then
+the pointer `treg:company-segments:v1:meta` naming that digest. A worker loads it before serving and
+re-reads the pointer every `company_segments_refresh_s` on a connection of its own, downloading only
+a new table; a failed read keeps the last table, and a read that finds no pointer drops it (a
+withdrawal; the next publication may restart at version 1). Nothing on the call path waits on Redis.
 
 When several rules match, the one matching the most keys wins, then the earliest listed.
 
